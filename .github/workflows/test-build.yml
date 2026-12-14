@@ -69,7 +69,7 @@ jobs:
       - name: Build bionic, ART and SurfaceFlinger
         run: |
           cd "$SRC"
-          timeout -s INT -k 10m 270m bash -c 'source build/envsetup.sh >/dev/null; lunch lineage_mz605-userdebug && m -j"$(nproc)" \
+          timeout -s INT -k 10m 270m bash -c 'source build/envsetup.sh >/dev/null; lunch lineage_mz605-userdebug && m -k -j"$(nproc)" \
             com.android.runtime com.android.art com.android.i18n com.android.tzdata com.android.conscrypt \
             libc++ app_process surfaceflinger xoom-native-test xoom-nosimd-test'
       - name: Look for NEON and D16-D31

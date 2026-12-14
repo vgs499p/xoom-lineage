@@ -1,0 +1,14 @@
+libyuv asks clang to vectorize some loops and treats it as an error when it cannot.
+Without NEON it cannot.
+
+--- a/files/Android.bp
++++ b/files/Android.bp
+@@ -84,6 +84,8 @@
+         "-Wno-unused-parameter",
+         "-fexceptions",
+         "-DHAVE_JPEG",
++        // Without NEON there is nothing to vectorize some loops with.
++        "-Wno-pass-failed",
+     ],
+ 
+     shared_libs: ["libjpeg"],
