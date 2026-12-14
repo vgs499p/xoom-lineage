@@ -1,0 +1,55 @@
+diff --git a/Android.bp b/Android.bp
+index 3ef02dc..9a94ae4 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -110,26 +110,30 @@ cc_defaults {
+             // files in 32-bit arm mode.  This is the same setting previously
+             // used by libjpeg and it provides a small performance benefit.
+             instruction_set: "arm",
+-            // ARM v7 NEON
+-            srcs: [
+-                "simd/arm/aarch32/jchuff-neon.c",
+-                "simd/arm/aarch32/jsimd.c",
+-                "simd/arm/jccolor-neon.c",
+-                "simd/arm/jcgray-neon.c",
+-                "simd/arm/jcphuff-neon.c",
+-                "simd/arm/jcsample-neon.c",
+-                "simd/arm/jdcolor-neon.c",
+-                "simd/arm/jdmerge-neon.c",
+-                "simd/arm/jdsample-neon.c",
+-                "simd/arm/jfdctfst-neon.c",
+-                "simd/arm/jfdctint-neon.c",
+-                "simd/arm/jidctfst-neon.c",
+-                "simd/arm/jidctint-neon.c",
+-                "simd/arm/jidctred-neon.c",
+-                "simd/arm/jquanti-neon.c",
+-            ],
+-            cflags: ["-DNEON_INTRINSICS"],
+-            local_include_dirs: ["simd/arm"],
++            srcs: ["jsimd_none.c"],
++            neon: {
++                // ARM v7 NEON
++                srcs: [
++                    "simd/arm/aarch32/jchuff-neon.c",
++                    "simd/arm/aarch32/jsimd.c",
++                    "simd/arm/jccolor-neon.c",
++                    "simd/arm/jcgray-neon.c",
++                    "simd/arm/jcphuff-neon.c",
++                    "simd/arm/jcsample-neon.c",
++                    "simd/arm/jdcolor-neon.c",
++                    "simd/arm/jdmerge-neon.c",
++                    "simd/arm/jdsample-neon.c",
++                    "simd/arm/jfdctfst-neon.c",
++                    "simd/arm/jfdctint-neon.c",
++                    "simd/arm/jidctfst-neon.c",
++                    "simd/arm/jidctint-neon.c",
++                    "simd/arm/jidctred-neon.c",
++                    "simd/arm/jquanti-neon.c",
++                ],
++                exclude_srcs: ["jsimd_none.c"],
++                cflags: ["-DNEON_INTRINSICS"],
++                local_include_dirs: ["simd/arm"],
++            },
+         },
+         arm64: {
+             // ARM v8 64-bit NEON

@@ -1,0 +1,27 @@
+diff --git a/sound/soc/codecs/cpcap.c b/sound/soc/codecs/cpcap.c
+index 1320adccf..bab193582 100644
+--- a/sound/soc/codecs/cpcap.c
++++ b/sound/soc/codecs/cpcap.c
+@@ -1751,11 +1751,22 @@ static int cpcap_codec_probe(struct platform_device *pdev)
+ {
+ 	struct device_node *codec_node =
+ 		of_get_child_by_name(pdev->dev.parent->of_node, "audio-codec");
++	struct regulator *vaudio;
++
+ 	if (!codec_node)
+ 		return -ENODEV;
+ 
+ 	pdev->dev.of_node = codec_node;
+ 
++	/*
++	 * DAPM needs VAUDIO as soon as the card binds, and a card that could not
++	 * bind is only tried again when another component registers.
++	 */
++	vaudio = devm_regulator_get(&pdev->dev, "VAUDIO");
++	if (IS_ERR(vaudio))
++		return dev_err_probe(&pdev->dev, PTR_ERR(vaudio),
++				     "Cannot get VAUDIO regulator\n");
++
+ 	return devm_snd_soc_register_component(&pdev->dev, &soc_codec_dev_cpcap,
+ 				      cpcap_dai, ARRAY_SIZE(cpcap_dai));
+ }

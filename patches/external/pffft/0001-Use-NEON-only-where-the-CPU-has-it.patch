@@ -1,0 +1,14 @@
+diff --git a/Android.bp b/Android.bp
+--- a/Android.bp
++++ b/Android.bp
+@@ -50,7 +50,9 @@
+     ],
+     arch: {
+         arm: {
+-            cflags: ["-DPFFFT_ENABLE_NEON"],
++            neon: {
++                cflags: ["-DPFFFT_ENABLE_NEON"],
++            },
+         },
+         arm64: {
+             cflags: ["-DPFFFT_ENABLE_NEON"],

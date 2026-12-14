@@ -1,0 +1,93 @@
+# Small build before the full one: the kernel, and the parts of Android that need to
+# work without NEON. Nothing is released. Only the kernel, the scan and the logs are kept.
+name: Test build
+
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        description: What to build
+        type: choice
+        options: [both, kernel, android]
+        default: both
+
+permissions:
+  contents: read
+
+jobs:
+  kernel:
+    if: inputs.part != 'android'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gcc-arm-linux-gnueabihf bc flex bison libssl-dev libelf-dev make xz-utils curl patch
+      - run: bash kernel/build.sh "$RUNNER_TEMP/kernel"
+      - name: Check that it fits the 8 MiB boot partition
+        run: |
+          cd "$RUNNER_TEMP/kernel"
+          size=$(( $(stat -c %s zImage) + $(stat -c %s xoom.dtb) ))
+          echo "kernel and device tree: $size of 8388608 bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Android's ramdisk needs about 1 MB of it
+          (( size < 7340032 ))
+          tar czf modules.tar.gz modules
+          cp linux-*/.config config.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kernel
+          path: |
+            ${{ runner.temp }}/kernel/zImage
+            ${{ runner.temp }}/kernel/xoom.dtb
+            ${{ runner.temp }}/kernel/modules.tar.gz
+            ${{ runner.temp }}/kernel/config.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+  android:
+    if: inputs.part != 'kernel'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      SRC: /build/src
+      LINEAGE_BRANCH: lineage-19.1
+      BUILD_USERNAME: builder
+      BUILD_HOSTNAME: github-ci
+      PRODUCT: /build/src/out/target/product/mz605
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/install-deps.sh
+      - run: sudo apt-get install -y -qq --no-install-recommends qemu-user-static binfmt-support gcc-arm-linux-gnueabihf libc6-dev-armhf-cross
+      - run: bash scripts/prepare-disk.sh
+      - run: bash scripts/sync-source.sh
+      - name: Build bionic, ART and SurfaceFlinger
+        run: |
+          cd "$SRC"
+          timeout -s INT -k 10m 270m bash -c 'source build/envsetup.sh >/dev/null; lunch lineage_mz605-userdebug && m -j"$(nproc)" \
+            com.android.runtime com.android.art com.android.i18n com.android.tzdata com.android.conscrypt \
+            libc++ app_process surfaceflinger xoom-native-test xoom-nosimd-test'
+      - name: Look for NEON and D16-D31
+        id: scan
+        run: |
+          set -o pipefail
+          python3 -I scripts/scan-simd.py --allow scripts/simd-allowed.txt \
+            --objdump "$SRC/prebuilts/clang/host/linux-x86/clang-r416183b1/bin/llvm-objdump" \
+            "$PRODUCT/symbols" > "$RUNNER_TEMP/simd.txt" 2> "$RUNNER_TEMP/simd-total.txt" && rc=0 || rc=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/simd-total.txt"
+          head -50 "$RUNNER_TEMP/simd.txt"
+          exit $rc
+      - name: Run it on an emulated Tegra 2
+        if: always() && steps.scan.outcome != 'skipped'
+        run: sudo bash scripts/run-tests.sh "$PRODUCT" 2>&1 | tee "$RUNNER_TEMP/tests.txt"; exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-results
+          path: |
+            ${{ runner.temp }}/simd*.txt
+            ${{ runner.temp }}/tests.txt
+            /build/src/out/error.log
+          if-no-files-found: ignore
+          retention-days: 14

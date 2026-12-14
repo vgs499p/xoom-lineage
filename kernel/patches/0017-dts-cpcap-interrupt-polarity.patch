@@ -1,0 +1,15 @@
+diff --git a/arch/arm/boot/dts/nvidia/tegra20-motorola-wingray.dts b/arch/arm/boot/dts/nvidia/tegra20-motorola-wingray.dts
+index 80d73d670..bc5b3a678 100644
+--- a/arch/arm/boot/dts/nvidia/tegra20-motorola-wingray.dts
++++ b/arch/arm/boot/dts/nvidia/tegra20-motorola-wingray.dts
+@@ -1009,8 +1009,8 @@ battery: battery-cell {
+ 	};
+ 
+ 	pmc@7000e400 {
+-		nvidia,invert-interrupt;
+-		nvidia,suspend-mode = <0>;
++		/* CPCAP drives its interrupt active high, so it must not be inverted. */
++		nvidia,suspend-mode = <1>;
+ 		nvidia,cpu-pwr-good-time = <45776>;
+ 		nvidia,cpu-pwr-off-time = <31>;
+ 		nvidia,core-pwr-good-time = <3845 3845>;

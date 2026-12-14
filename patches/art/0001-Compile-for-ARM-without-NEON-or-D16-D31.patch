@@ -1,0 +1,190 @@
+diff --git a/compiler/optimizing/code_generator_arm_vixl.cc b/compiler/optimizing/code_generator_arm_vixl.cc
+index bca0936..c01ebd4 100644
+--- a/compiler/optimizing/code_generator_arm_vixl.cc
++++ b/compiler/optimizing/code_generator_arm_vixl.cc
+@@ -53,6 +53,7 @@ using namespace vixl32;  // NOLINT(build/namespaces)
+ 
+ using helpers::DRegisterFrom;
+ using helpers::HighRegisterFrom;
++using helpers::HighSRegisterFrom;
+ using helpers::InputDRegisterAt;
+ using helpers::InputOperandAt;
+ using helpers::InputRegister;
+@@ -1900,10 +1901,11 @@ CodeGeneratorARMVIXL::CodeGeneratorARMVIXL(HGraph* graph,
+                                          graph->GetAllocator()->Adapter(kArenaAllocCodeGenerator)) {
+   // Always save the LR register to mimic Quick.
+   AddAllocatedRegister(Location::RegisterLocation(LR));
+-  // Give D30 and D31 as scratch register to VIXL. The register allocator only works on
+-  // S0-S31, which alias to D0-D15.
+-  GetVIXLAssembler()->GetScratchVRegisterList()->Combine(d31);
+-  GetVIXLAssembler()->GetScratchVRegisterList()->Combine(d30);
++  // Give D14 and D15 as scratch registers to VIXL: VFPv3-D16 has no D16-D31. They are
++  // kept from the register allocator in SetupBlockedRegisters(), so no compiled method
++  // has a live value in them.
++  GetVIXLAssembler()->GetScratchVRegisterList()->Combine(d15);
++  GetVIXLAssembler()->GetScratchVRegisterList()->Combine(d14);
+ }
+ 
+ void JumpTableARMVIXL::EmitTable(CodeGeneratorARMVIXL* codegen) {
+@@ -2070,6 +2072,11 @@ void CodeGeneratorARMVIXL::SetupBlockedRegisters() const {
+   // Reserve temp register.
+   blocked_core_registers_[IP] = true;
+ 
++  // Reserve D14 and D15 (S28-S31), VIXL's scratch registers.
++  for (uint32_t i = s28.GetCode(); i <= s31.GetCode(); ++i) {
++    blocked_fpu_registers_[i] = true;
++  }
++
+   if (GetGraph()->IsDebuggable()) {
+     // Stubs do not save callee-save floating point registers. If the graph
+     // is debuggable, we need to deal with these registers differently. For
+@@ -4889,15 +4896,25 @@ void InstructionCodeGeneratorARMVIXL::GenerateMinMaxDouble(HInstruction* minmax,
+   // for <>(not equal), we've done min/max calculation.
+   __ B(ne, final_label, /* is_far_target= */ false);
+ 
+-  // handle op1 == op2, max(+0.0,-0.0).
+-  if (!is_min) {
+-    __ Vand(F64, out, op1, op2);
+-    __ B(final_label);
++  // handle op1 == op2: only the signs of zeros can differ. Take op2 if it is the wanted
++  // one, else keep op1. VAND and VORR would be NEON instructions.
++  {
++    UseScratchRegisterScope temps(GetVIXLAssembler());
++    vixl32::Register temp = temps.Acquire();
++    __ Vmov(temp, HighSRegisterFrom(op2_loc));
++    __ Cmp(temp, 0);
++    vixl32::ConditionType sign = is_min ? lt : ge;
++    ExactAssemblyScope it_scope(GetVIXLAssembler(),
++                                2 * kMaxInstructionSizeInBytes,
++                                CodeBufferCheckScope::kMaximumSize);
++    __ it(sign);
++    __ vmov(sign, F64, out, op2);
+   }
++  __ B(final_label);
+ 
+-  // handle op1 == op2, min(+0.0,-0.0), NaN input.
++  // handle NaN input: the sum is a NaN too.
+   __ Bind(&handle_nan_eq);
+-  __ Vorr(F64, out, op1, op2);  // assemble op1/-0.0/NaN.
++  __ Vadd(F64, out, op1, op2);
+ 
+   if (done.IsReferenced()) {
+     __ Bind(&done);
+@@ -7328,9 +7345,10 @@ void ParallelMoveResolverARMVIXL::EmitSwap(size_t index) {
+     vixl32::DRegister first = DRegisterFrom(source);
+     vixl32::DRegister second = DRegisterFrom(destination);
+     vixl32::DRegister temp = temps.AcquireD();
+-    __ Vmov(temp, first);
+-    __ Vmov(first, second);
+-    __ Vmov(second, temp);
++    // With no data type VIXL encodes these as VORR, which is NEON.
++    __ Vmov(F64, temp, first);
++    __ Vmov(F64, first, second);
++    __ Vmov(F64, second, temp);
+   } else if (source.IsFpuRegisterPair() || destination.IsFpuRegisterPair()) {
+     vixl32::DRegister reg = source.IsFpuRegisterPair()
+         ? DRegisterFrom(source)
+@@ -7339,7 +7357,7 @@ void ParallelMoveResolverARMVIXL::EmitSwap(size_t index) {
+         ? destination.GetStackIndex()
+         : source.GetStackIndex();
+     vixl32::DRegister temp = temps.AcquireD();
+-    __ Vmov(temp, reg);
++    __ Vmov(F64, temp, reg);
+     GetAssembler()->LoadDFromOffset(reg, sp, mem);
+     GetAssembler()->StoreDToOffset(temp, sp, mem);
+   } else if (source.IsFpuRegister() || destination.IsFpuRegister()) {
+diff --git a/compiler/optimizing/intrinsics_arm_vixl.cc b/compiler/optimizing/intrinsics_arm_vixl.cc
+index 2a2f245..a44c456 100644
+--- a/compiler/optimizing/intrinsics_arm_vixl.cc
++++ b/compiler/optimizing/intrinsics_arm_vixl.cc
+@@ -2062,51 +2062,6 @@ void IntrinsicCodeGeneratorARMVIXL::VisitShortReverseBytes(HInvoke* invoke) {
+   GenerateReverseBytes(assembler, DataType::Type::kInt16, locations->InAt(0), locations->Out());
+ }
+ 
+-static void GenBitCount(HInvoke* instr, DataType::Type type, ArmVIXLAssembler* assembler) {
+-  DCHECK(DataType::IsIntOrLongType(type)) << type;
+-  DCHECK_EQ(instr->GetType(), DataType::Type::kInt32);
+-  DCHECK_EQ(DataType::Kind(instr->InputAt(0)->GetType()), type);
+-
+-  bool is_long = type == DataType::Type::kInt64;
+-  LocationSummary* locations = instr->GetLocations();
+-  Location in = locations->InAt(0);
+-  vixl32::Register src_0 = is_long ? LowRegisterFrom(in) : RegisterFrom(in);
+-  vixl32::Register src_1 = is_long ? HighRegisterFrom(in) : src_0;
+-  vixl32::SRegister tmp_s = LowSRegisterFrom(locations->GetTemp(0));
+-  vixl32::DRegister tmp_d = DRegisterFrom(locations->GetTemp(0));
+-  vixl32::Register  out_r = OutputRegister(instr);
+-
+-  // Move data from core register(s) to temp D-reg for bit count calculation, then move back.
+-  // According to Cortex A57 and A72 optimization guides, compared to transferring to full D-reg,
+-  // transferring data from core reg to upper or lower half of vfp D-reg requires extra latency,
+-  // That's why for integer bit count, we use 'vmov d0, r0, r0' instead of 'vmov d0[0], r0'.
+-  __ Vmov(tmp_d, src_1, src_0);     // Temp DReg |--src_1|--src_0|
+-  __ Vcnt(Untyped8, tmp_d, tmp_d);  // Temp DReg |c|c|c|c|c|c|c|c|
+-  __ Vpaddl(U8, tmp_d, tmp_d);      // Temp DReg |--c|--c|--c|--c|
+-  __ Vpaddl(U16, tmp_d, tmp_d);     // Temp DReg |------c|------c|
+-  if (is_long) {
+-    __ Vpaddl(U32, tmp_d, tmp_d);   // Temp DReg |--------------c|
+-  }
+-  __ Vmov(out_r, tmp_s);
+-}
+-
+-void IntrinsicLocationsBuilderARMVIXL::VisitIntegerBitCount(HInvoke* invoke) {
+-  CreateIntToIntLocations(allocator_, invoke);
+-  invoke->GetLocations()->AddTemp(Location::RequiresFpuRegister());
+-}
+-
+-void IntrinsicCodeGeneratorARMVIXL::VisitIntegerBitCount(HInvoke* invoke) {
+-  GenBitCount(invoke, DataType::Type::kInt32, GetAssembler());
+-}
+-
+-void IntrinsicLocationsBuilderARMVIXL::VisitLongBitCount(HInvoke* invoke) {
+-  VisitIntegerBitCount(invoke);
+-}
+-
+-void IntrinsicCodeGeneratorARMVIXL::VisitLongBitCount(HInvoke* invoke) {
+-  GenBitCount(invoke, DataType::Type::kInt64, GetAssembler());
+-}
+-
+ static void GenHighestOneBit(HInvoke* invoke,
+                              DataType::Type type,
+                              CodeGeneratorARMVIXL* codegen) {
+@@ -5355,6 +5310,8 @@ void VarHandleSlowPathARMVIXL::EmitByteArrayViewCode(CodeGenerator* codegen_in)
+   __ B(GetExitLabel());
+ }
+ 
++UNIMPLEMENTED_INTRINSIC(ARMVIXL, IntegerBitCount)   // Needs VCNT, which is NEON.
++UNIMPLEMENTED_INTRINSIC(ARMVIXL, LongBitCount)      // Needs VCNT, which is NEON.
+ UNIMPLEMENTED_INTRINSIC(ARMVIXL, MathRoundDouble)   // Could be done by changing rounding mode, maybe?
+ UNIMPLEMENTED_INTRINSIC(ARMVIXL, UnsafeCASLong)     // High register pressure.
+ UNIMPLEMENTED_INTRINSIC(ARMVIXL, SystemArrayCopyChar)
+diff --git a/compiler/optimizing/loop_optimization.cc b/compiler/optimizing/loop_optimization.cc
+index 02ee4ec..d22f035 100644
+--- a/compiler/optimizing/loop_optimization.cc
++++ b/compiler/optimizing/loop_optimization.cc
+@@ -1586,24 +1586,7 @@ bool HLoopOptimization::TrySetVectorType(DataType::Type type, uint64_t* restrict
+   switch (compiler_options_->GetInstructionSet()) {
+     case InstructionSet::kArm:
+     case InstructionSet::kThumb2:
+-      // Allow vectorization for all ARM devices, because Android assumes that
+-      // ARM 32-bit always supports advanced SIMD (64-bit SIMD).
+-      switch (type) {
+-        case DataType::Type::kBool:
+-        case DataType::Type::kUint8:
+-        case DataType::Type::kInt8:
+-          *restrictions |= kNoDiv | kNoReduction | kNoDotProd;
+-          return TrySetVectorLength(type, 8);
+-        case DataType::Type::kUint16:
+-        case DataType::Type::kInt16:
+-          *restrictions |= kNoDiv | kNoStringCharAt | kNoReduction | kNoDotProd;
+-          return TrySetVectorLength(type, 4);
+-        case DataType::Type::kInt32:
+-          *restrictions |= kNoDiv | kNoWideSAD;
+-          return TrySetVectorLength(type, 2);
+-        default:
+-          break;
+-      }
++      // The Tegra 2 has no advanced SIMD: never vectorize.
+       return false;
+     case InstructionSet::kArm64:
+       if (IsInPredicatedVectorizationMode()) {

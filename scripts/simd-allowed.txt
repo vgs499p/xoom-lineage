@@ -1,0 +1,6 @@
+# file-regex  function-regex : NEON code that only runs after a check of the CPU.
+# bionic picks these by CPU; patches/bionic sends a CPU without NEON to the generic ones.
+/libc\.so$          _(a7|a9|a15|a53|a55|krait|kryo)(_|$)
+/linker$            _(a7|a9|a15|a53|a55|krait|kryo)(_|$)
+# The unwinder only saves or restores d16-d31 for functions that use them. None do.
+.                   Registers_arm(9save|12restore)VFPv3E

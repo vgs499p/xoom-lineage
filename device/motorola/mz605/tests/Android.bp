@@ -1,0 +1,20 @@
+java_library {
+    name: "xoom-nosimd-test",
+    srcs: ["NoSimdTest.java"],
+    installable: true,
+    sdk_version: "core_current",
+    dex_preopt: {
+        enabled: false,
+    },
+}
+
+cc_binary {
+    name: "xoom-native-test",
+    srcs: ["native_test.cpp"],
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-fno-builtin",
+    ],
+    cppflags: ["-fexceptions"],
+}

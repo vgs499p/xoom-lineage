@@ -1,0 +1,24 @@
+# Tegra 2: two Cortex-A9 cores with VFPv3-D16 and no NEON
+TARGET_ARCH := arm
+TARGET_ARCH_VARIANT := armv7-a
+TARGET_CPU_VARIANT := cortex-a9
+TARGET_CPU_ABI := armeabi-v7a
+TARGET_CPU_ABI2 := armeabi
+TARGET_BOARD_PLATFORM := tegra
+TARGET_BOOTLOADER_BOARD_NAME := mz605
+TARGET_NO_BOOTLOADER := true
+
+# Kernel and images come after the test build
+TARGET_NO_KERNEL := true
+TARGET_NO_RECOVERY := true
+
+# No loop mounts for system modules: saves memory
+TARGET_FLATTEN_APEX := true
+
+TARGET_USERIMAGES_USE_EXT4 := true
+BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
+BOARD_SYSTEMIMAGE_PARTITION_SIZE := 1056858112
+BOARD_FLASH_BLOCK_SIZE := 4096
+TARGET_COPY_OUT_VENDOR := system/vendor
+
+MALLOC_SVELTE := true

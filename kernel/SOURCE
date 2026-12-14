@@ -1,0 +1,3 @@
+# The newest stable kernel these patches have been built on. Moves forward with kernel.org.
+VERSION=7.3.8
+SHA256=92e118f37ec9971bb20f91144cc5907fac4af7899f60109681ce2462e0e22eec
