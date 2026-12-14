@@ -10,6 +10,10 @@ on:
         type: choice
         options: [both, kernel, android]
         default: both
+      cpufreq:
+        description: Kernel with CPU speed scaling (untested)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,7 +28,7 @@ jobs:
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends gcc-arm-linux-gnueabihf bc flex bison libssl-dev libelf-dev make xz-utils curl patch
-      - run: bash kernel/build.sh "$RUNNER_TEMP/kernel"
+      - run: bash kernel/build.sh "$RUNNER_TEMP/kernel" ${{ inputs.cpufreq && 'cpufreq' || '' }}
       - name: Check that it fits the 8 MiB boot partition
         run: |
           cd "$RUNNER_TEMP/kernel"
@@ -37,10 +41,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: kernel
+          name: kernel${{ inputs.cpufreq && '-cpufreq' || '' }}
           path: |
             ${{ runner.temp }}/kernel/zImage
-            ${{ runner.temp }}/kernel/xoom.dtb
+            ${{ runner.temp }}/kernel/xoom*.dtb
             ${{ runner.temp }}/kernel/modules.tar.gz
             ${{ runner.temp }}/kernel/config.txt
           if-no-files-found: ignore

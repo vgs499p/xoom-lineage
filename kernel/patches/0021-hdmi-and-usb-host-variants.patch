@@ -1,0 +1,72 @@
+From: vgs499p <342574562+vgs499p@users.noreply.github.com>
+Subject: [PATCH] ARM: dts: motorola: add HDMI and USB host test variants
+
+Pins come from Motorola's 2.6.36 kernel. They are separate device trees, so that the
+normal one does not change until these are tested on the tablet.
+---
+--- /dev/null
++++ b/arch/arm/boot/dts/nvidia/tegra20-motorola-mz605-hdmi.dts	2026-12-14 10:23:03
+@@ -0,0 +1,42 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// Test variant: HDMI output switched on. Not tested on the tablet yet.
++#include "tegra20-motorola-mz605.dts"
++
++/ {
++	reg_hdmi_5v: regulator-hdmi-5v {
++		compatible = "regulator-fixed";
++		regulator-name = "hdmi_5v";
++		regulator-min-microvolt = <5000000>;
++		regulator-max-microvolt = <5000000>;
++		gpio = <&gpio TEGRA_GPIO(C, 4) GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		vin-supply = <&vdd_5v0_sys>;
++	};
++
++	host1x@50000000 {
++		dc@54240000 {
++			status = "okay";
++		};
++
++		/*
++		 * Motorola's kernel controls no separate vdd or pll supply for
++		 * HDMI, so they are left out here.
++		 */
++		hdmi@54280000 {
++			status = "okay";
++			hdmi-supply = <&reg_hdmi_5v>;
++			nvidia,ddc-i2c-bus = <&i2c2>;
++			nvidia,hpd-gpio = <&gpio TEGRA_GPIO(N, 7) GPIO_ACTIVE_HIGH>;
++		};
++	};
++
++	i2c@7000c400 {
++		status = "okay";
++		clock-frequency = <100000>;
++	};
++};
++
++/* Motorola's display setup switches this on for HDMI and never off. */
++&vcsi {
++	regulator-always-on;
++};
+--- /dev/null
++++ b/arch/arm/boot/dts/nvidia/tegra20-motorola-mz605-usbhost.dts	2026-12-14 10:23:03
+@@ -0,0 +1,18 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// Test variant: the micro-USB port can be switched to host mode by hand, with
++// the "role" file of the USB controller. Not tested on the tablet yet.
++#include "tegra20-motorola-mz605.dts"
++
++/ {
++	usb@c5000000 {
++		dr_mode = "otg";
++		/* 5 V out, only while the port is the host */
++		vbus-supply = <&reg_usb_vbus>;
++	};
++
++	usb-phy@c5000000 {
++		dr_mode = "otg";
++		/* Here it would stay on in device mode too. */
++		/delete-property/ vbus-supply;
++	};
++};

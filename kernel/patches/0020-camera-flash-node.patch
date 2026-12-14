@@ -1,0 +1,44 @@
+From: vgs499p <342574562+vgs499p@users.noreply.github.com>
+Subject: [PATCH] ARM: dts: motorola: describe the Xoom's camera flash
+
+Address, enable pin and time limit come from Motorola's 2.6.36 kernel. Mainline's
+lm3560 driver only becomes usable together with a working camera. Not tested.
+---
+--- a/arch/arm/boot/dts/nvidia/tegra20-motorola-mz605.dts	2026-12-14 10:23:02
++++ b/arch/arm/boot/dts/nvidia/tegra20-motorola-mz605.dts	2026-12-14 10:23:03
+@@ -44,6 +44,35 @@
+ 		nvidia,dap1-codec-master;
+ 	};
+ 
++	i2c@7000c500 {
++		/*
++		 * Camera flash. Motorola's LED drivers allow more; these are half
++		 * of what the chip can do. 160 ms is Motorola's time limit.
++		 */
++		flash-led@53 {
++			compatible = "ti,lm3559";
++			reg = <0x53>;
++			#address-cells = <1>;
++			#size-cells = <0>;
++
++			enable-gpios = <&gpio TEGRA_GPIO(T, 4) GPIO_ACTIVE_HIGH>;
++			flash-max-timeout-us = <160000>;
++			ti,peak-current-microamp = <1400000>;
++
++			led@0 {
++				reg = <0>;
++				flash-max-microamp = <450000>;
++				led-max-microamp = <112500>;
++			};
++
++			led@1 {
++				reg = <1>;
++				flash-max-microamp = <450000>;
++				led-max-microamp = <112500>;
++			};
++		};
++	};
++
+ 	usb@c5000000 {
+ 		compatible = "nvidia,tegra20-udc";
+ 		dr_mode = "peripheral";
