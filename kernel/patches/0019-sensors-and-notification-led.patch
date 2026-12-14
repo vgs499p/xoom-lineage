@@ -1,0 +1,97 @@
+Add the sensors and the notification LED Android drove on the Xoom
+
+Addresses, buses and GPIOs come from board-stingray-sensors.c and
+board-stingray-power.c in Motorola's 2.6.36 kernel. Not tested on the tablet yet.
+
+diff --git a/drivers/mfd/motorola-cpcap.c b/drivers/mfd/motorola-cpcap.c
+--- a/drivers/mfd/motorola-cpcap.c
++++ b/drivers/mfd/motorola-cpcap.c
+@@ -195,7 +195,7 @@
+ 	return 0;
+ }
+ 
+-/* The Xoom has no CPCAP charger, USB PHY or LEDs, and its own ADC and regulator tables. */
++/* The Xoom has no CPCAP charger or USB PHY, and its own ADC and regulator tables. */
+ static const struct mfd_cell cpcap_xoom_mfd_devices[] = {
+ 	{
+ 		.name          = "cpcap_adc",
+@@ -212,6 +212,10 @@
+ 	}, {
+ 		.name          = "cpcap-pwrbutton",
+ 		.of_compatible = "motorola,cpcap-pwrbutton",
++	}, {
++		.name          = "cpcap-led",
++		.id            = 0,
++		.of_compatible = "motorola,cpcap-led-adl",
+ 	}, {
+ 		.name          = "cpcap-codec",
+ 	}
+diff --git a/arch/arm/boot/dts/nvidia/tegra20-motorola-wingray.dts b/arch/arm/boot/dts/nvidia/tegra20-motorola-wingray.dts
+--- a/arch/arm/boot/dts/nvidia/tegra20-motorola-wingray.dts
++++ b/arch/arm/boot/dts/nvidia/tegra20-motorola-wingray.dts
+@@ -917,6 +917,28 @@
+             rom-17h { rom-addr = /bits/ 8 <0x17>; rom-val = /bits/ 8 <0x2a>; };
+         };
+ 		
++		/* MAX9635, the older name of the same part */
++		light-sensor@4b {
++			compatible = "maxim,max44009";
++			reg = <0x4b>;
++
++			interrupt-parent = <&gpio>;
++			interrupts = <TEGRA_GPIO(V, 1) IRQ_TYPE_LEVEL_LOW>;
++		};
++
++		pressure@77 {
++			compatible = "bosch,bmp085";
++			reg = <0x77>;
++
++			interrupt-parent = <&gpio>;
++			interrupts = <TEGRA_GPIO(W, 0) IRQ_TYPE_EDGE_RISING>;
++			/* High lets the sensor run, and is how the driver sets it */
++			reset-gpios = <&gpio TEGRA_GPIO(I, 3) GPIO_ACTIVE_HIGH>;
++
++			vddd-supply = <&vhvio>;
++			vdda-supply = <&vhvio>;
++		};
++
+ 		touchscreen@5b {
+ 			compatible = "atmel,maxtouch";
+ 			reg = <0x5b>;
+@@ -932,6 +954,23 @@
+ 		};
+ 	};
+ 
++	i2c@7000c500 {
++		status = "okay";
++		clock-frequency = <400000>;
++
++		gyroscope@68 {
++			compatible = "st,l3g4200d-gyro";
++			reg = <0x68>;
++
++			interrupt-parent = <&gpio>;
++			interrupts = <TEGRA_GPIO(H, 3) IRQ_TYPE_EDGE_RISING>;
++			st,drdy-int-pin = <2>;
++
++			vdd-supply = <&vhvio>;
++			vddio-supply = <&vhvio>;
++		};
++	};
++
+ 	i2c@7000d000 {
+ 		status = "okay";
+ 		clock-frequency = <400000>;
+@@ -1093,6 +1132,12 @@
+ 
+ 				interrupt-parent = <&cpcap>;
+ 				interrupts = <23 IRQ_TYPE_NONE>;
++			};
++
++			led-notification {
++				compatible = "motorola,cpcap-led-adl";
++				label = "notification";
++				vdd-supply = <&vdd_led>;
+ 			};
+ 
+ 			cpcap_regulator: regulator {
